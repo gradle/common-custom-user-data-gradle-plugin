@@ -1,1 +1,2 @@
 - [FIX] Capture IDE, Android Studio agent and TeamCity metadata for builds that fail during configuration on Gradle 6.5 to 7.3
+- [FIX] Capture `Git branch` tag and custom value from CI environment variables even when `git` is not installed
