@@ -1,0 +1,93 @@
+name: Verify setup-gradle OIDC access key support
+permissions:
+  contents: read
+  id-token: write
+on:
+  push:
+    branches: [ verify-setup-gradle-oidc-versions ]
+  workflow_dispatch:
+
+# Mirrors the "Authenticate with Workload Identity" example from
+# https://docs.develocity.ai/2026.3/integrations/ci/github-actions/#authenticate-with-workload-identity
+# with only the setup-gradle version varied per job. Each job fails if no Build Scan is published
+# (settings.gradle.kts publishes only when authenticated).
+
+jobs:
+  v4:
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &java
+        name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - &mint
+        name: Mint Develocity access key from GitHub OIDC token
+        id: dv
+        uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        with:
+          script: |
+            const token = await core.getIDToken('https://solutions.develocity.cloud')
+            core.setSecret(token)
+            core.setOutput('key', `solutions.develocity.cloud=${token}`)
+      - uses: gradle/actions/setup-gradle@v4
+        with: &sg
+          cache-disabled: true
+          develocity-access-key: ${{ steps.dv.outputs.key }}
+      - &check
+        name: Check whether setup-gradle exchanged the OIDC token
+        env:
+          MINTED: ${{ steps.dv.outputs.key }}
+        run: |
+          if [ -z "$DEVELOCITY_ACCESS_KEY" ]; then echo "DEVELOCITY_ACCESS_KEY: not set"
+          elif [ "$DEVELOCITY_ACCESS_KEY" = "$MINTED" ]; then echo "DEVELOCITY_ACCESS_KEY: raw OIDC key passed through (not exchanged)"
+          else echo "DEVELOCITY_ACCESS_KEY: differs from minted key (exchanged for short-lived token)"; fi
+      - &build
+        name: Run build and require a published Build Scan
+        run: |
+          ./gradlew help -Porg.gradle.java.installations.auto-download=false 2>&1 | tee build.log
+          grep -q "https://solutions.develocity.cloud/s/" build.log || { echo "::error::No Build Scan published, build was not authenticated"; exit 1; }
+  v5:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *mint
+      - uses: gradle/actions/setup-gradle@v5
+        with: *sg
+      - *check
+      - *build
+  v6_3_0:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *mint
+      - uses: gradle/actions/setup-gradle@v6.3.0
+        with: *sg
+      - *check
+      - *build
+  v6_4_0:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *mint
+      - uses: gradle/actions/setup-gradle@v6.4.0
+        with: *sg
+      - *check
+      - *build
+  v6:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *mint
+      - uses: gradle/actions/setup-gradle@v6
+        with: *sg
+      - *check
+      - *build
