@@ -1,0 +1,97 @@
+name: Verify self-exchanged OIDC token with setup-gradle v4/v5
+permissions:
+  contents: read
+  id-token: write
+on:
+  push:
+    branches: [ verify-setup-gradle-oidc-self-exchange ]
+  workflow_dispatch:
+
+# Option 2: the mint step exchanges the GitHub OIDC token for a short-lived Develocity access token
+# itself (POST /api/auth/token, as setup-gradle >= v6.4.0 does) and exports DEVELOCITY_ACCESS_KEY.
+# setup-gradle gets no develocity-access-key input. Each job fails unless a Build Scan is published
+# (settings.gradle.kts publishes only when authenticated).
+# Variants: mint step before setup-gradle (v4/v5 then also read DEVELOCITY_ACCESS_KEY from the env)
+# and after it.
+
+jobs:
+  v4_mint_before:
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &java
+        name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - &mint
+        name: Mint Develocity credential
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          DEVELOCITY_URL: https://solutions.develocity.cloud
+          DEVELOCITY_TOKEN_EXPIRY_HOURS: '2'
+        with:
+          script: |
+            const server = process.env.DEVELOCITY_URL
+            const idToken = await core.getIDToken(server)
+            const url = `${server}/api/auth/token?expiresInHours=${process.env.DEVELOCITY_TOKEN_EXPIRY_HOURS}`
+            let failure
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const response = await fetch(url, {method: 'POST', headers: {Authorization: `Bearer ${idToken}`}})
+                if (response.ok) {
+                  const token = (await response.text()).trim()
+                  core.setSecret(token)
+                  core.exportVariable('DEVELOCITY_ACCESS_KEY', `${new URL(server).host}=${token}`)
+                  core.info(`Exported a short-lived Develocity access token for ${new URL(server).host}`)
+                  return
+                }
+                failure = `HTTP ${response.status}`
+              } catch (e) {
+                failure = e
+              }
+              await new Promise(resolve => setTimeout(resolve, 1000))
+            }
+            core.warning(`Failed to exchange the GitHub OIDC token for a Develocity access token: ${failure}`)
+      - &setup_gradle_v4
+        name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - &build
+        name: Run build and require a published Build Scan
+        run: |
+          if [ -n "$DEVELOCITY_ACCESS_KEY" ]; then echo "DEVELOCITY_ACCESS_KEY: set"; else echo "DEVELOCITY_ACCESS_KEY: not set"; fi
+          ./gradlew help -Porg.gradle.java.installations.auto-download=false 2>&1 | tee build.log
+          grep -q "https://solutions.develocity.cloud/s/" build.log || { echo "::error::No Build Scan published, build was not authenticated"; exit 1; }
+  v5_mint_before:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *mint
+      - &setup_gradle_v5
+        name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
+      - *build
+  v4_mint_after:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *setup_gradle_v4
+      - *mint
+      - *build
+  v5_mint_after:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *java
+      - *setup_gradle_v5
+      - *mint
+      - *build
