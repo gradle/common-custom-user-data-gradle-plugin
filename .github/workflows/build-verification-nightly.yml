@@ -35,13 +35,13 @@ jobs:
           echo "::add-mask::$token"
           echo "access-key=solutions.develocity.cloud=$token" >> "$GITHUB_OUTPUT"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
           develocity-access-key: ${{ steps.develocity-oidc.outputs.access-key }}
           gradle-version: 'release-candidate'
       - name: Setup Develocity Artifact Cache
-        uses: gradle/develocity-artifact-cache-github-action@0366b879b8a1dce1303e672064645c5cc228e0b9 # v1.2.0
+        uses: gradle/develocity-artifact-cache-github-action@c05b80035f5701ba9526c9dd66cf84b7e9d85200 # v1.3.0
         with:
           develocity-edge-url: https://usw2-edge.solutions-team.gradle.com
           develocity-auth: workload-identity
@@ -91,13 +91,13 @@ jobs:
           echo "::add-mask::$token"
           echo "access-key=solutions.develocity.cloud=$token" >> "$GITHUB_OUTPUT"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
           develocity-access-key: ${{ steps.develocity-oidc.outputs.access-key }}
           gradle-version: '${{ matrix.gradle-version }}'
       - name: Setup Develocity Artifact Cache
-        uses: gradle/develocity-artifact-cache-github-action@0366b879b8a1dce1303e672064645c5cc228e0b9 # v1.2.0
+        uses: gradle/develocity-artifact-cache-github-action@c05b80035f5701ba9526c9dd66cf84b7e9d85200 # v1.3.0
         with:
           develocity-edge-url: https://usw2-edge.solutions-team.gradle.com
           develocity-auth: workload-identity
