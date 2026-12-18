@@ -64,6 +64,7 @@ public class UtilsTest {
             Set<String> remoteRepositoryUris = Stream.of(
                     "https://%s.com/acme-inc/my-project",
                     "https://%s.com:443/acme-inc/my-project",
+                    "http://%s.com/acme-inc/my-project",
                     "https://user:secret@%s.com/acme-inc/my-project",
                     "https://user:secret%%1Fpassword@%s.com/acme-inc/my-project",
                     "https://user:secret%%1password@%s.com/acme-inc/my-project",
