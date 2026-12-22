@@ -49,6 +49,7 @@ The additional tags, links and custom values captured by this plugin include:
 - A tag representing how the build was invoked, be that from your IDE (IDEA, Eclipse, Android Studio) or from the command-line
 - A tag representing builds run on CI, together with a set of tags, links and custom values specific to the CI server running the build
 - For Git repositories, information on the commit id, branch name, status, and whether the checkout is dirty or not
+- A tag marking local builds whose process was suspended, for example because the machine slept during the build, and a custom value with the suspended time (Gradle 6.1+)
 
 See [CustomBuildScanEnhancements.java](./src/main/java/com/gradle/CustomBuildScanEnhancements.java) for details on what data is
 captured and under which conditions.
@@ -59,8 +60,10 @@ This plugin also allows overriding various Develocity related settings via syste
 - Develocity general configuration
 - Remote build cache configuration
 - Local build cache configuration
+- Suspension detection
 
 See [Overrides.java](./src/main/java/com/gradle/Overrides.java) for the override behavior.
+Suspension detection has its own rule, described under [Suspension detection settings](#suspension-detection-settings).
 
 You can use the system properties and environment variables to override Develocity related settings temporarily without having
 to modify the build scripts. For example, to disable the local build cache when running a build:
@@ -110,6 +113,14 @@ to modify the build scripts. For example, to disable the local build cache when 
 | buildCache.remote.setAllowInsecureProtocol | gradle.cache.remote.setAllowInsecureProtocol | GRADLE_CACHE_REMOTE_ALLOWINSECUREPROTOCOL |
 | buildCache.remote.setServer                | gradle.cache.remote.server                   | GRADLE_CACHE_REMOTE_SERVER                |
 | buildCache.remote.setPath                  | gradle.cache.remote.path                     | GRADLE_CACHE_REMOTE_PATH                  |
+
+### Suspension detection settings
+
+Suspension detection runs for local builds on Gradle 6.1+. Set the system property or the environment variable to `false` to turn it off.
+
+| Feature              | System property                         | Environment variable                    |
+|:---------------------|:----------------------------------------|:----------------------------------------|
+| Suspension detection | develocity.suspensionDetection.enabled  | DEVELOCITY_SUSPENSIONDETECTION_ENABLED  |
 
 </details>
 

@@ -6,8 +6,12 @@ import com.gradle.develocity.agent.gradle.adapters.DevelocityAdapter;
 import org.gradle.api.Action;
 import org.gradle.api.file.Directory;
 import org.gradle.api.invocation.Gradle;
+import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
+import org.gradle.api.provider.ValueSource;
+import org.gradle.api.provider.ValueSourceParameters;
 
 import java.io.File;
 import java.net.URI;
@@ -19,7 +23,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -92,6 +100,7 @@ final class CustomBuildScanEnhancements {
         captureCiMetadata();
         captureGitMetadata();
         captureAgentMetadata();
+        captureSuspendedTime();
     }
 
     private void captureOs() {
@@ -636,6 +645,20 @@ final class CustomBuildScanEnhancements {
         }
     }
 
+    private void captureSuspendedTime() {
+        // Nested builds would restart or clear the sampler that SuspensionDetection shares through a static field
+        if (isGradle61OrNewer() && gradle.getParent() == null && !isCi(providers) && isSuspensionDetectionEnabled()) {
+            SuspensionDetection.apply(providers, buildScan);
+        }
+    }
+
+    private boolean isSuspensionDetectionEnabled() {
+        // Utils.booleanSysPropertyOrEnvVariable would turn the detection off for any value other than true
+        return Overrides.sysPropertyOrEnvVariable(Overrides.SUSPENSION_DETECTION_ENABLED, providers)
+            .map(value -> !"false".equalsIgnoreCase(value))
+            .orElse(true);
+    }
+
     private static void addCustomValueAndSearchLink(DevelocityAdapter develocity, String name, String value) {
         develocity.getBuildScan().value(name, value);
         addSearchLink(develocity, name, name, value);
@@ -695,6 +718,148 @@ final class CustomBuildScanEnhancements {
         } else {
             return providers.provider(() -> System.getenv(name));
         }
+    }
+
+    /**
+     * Requires Gradle 6.1 or newer. Load this class only on those versions.
+     * It references {@link ValueSource}, which older versions do not have.
+     */
+    static final class SuspensionDetection {
+
+        static final long SAMPLE_INTERVAL_MILLIS = 1_000;
+        // A delay shorter than this can come from a busy machine or a long GC pause instead of a suspension
+        static final long THRESHOLD_MILLIS = 10_000;
+
+        static final String THREAD_NAME = "Common Custom User Data suspension detector";
+
+        private static final Logger LOGGER = Logging.getLogger(SuspensionDetection.class);
+
+        private static Sampler sampler;
+
+        private SuspensionDetection() {
+        }
+
+        static void apply(ProviderFactory providers, BuildScanAdapter buildScan) {
+            // Gradle evaluates a value source at the start of every build, including builds that reuse the configuration cache,
+            // to check whether the cache entry is still valid. BuildStarted always returns the same value, so it never invalidates the cache entry.
+            forUseAtConfigurationTime(providers.of(BuildStarted.class, spec -> {
+            })).get();
+
+            buildScan.buildFinished(new CaptureSuspendedTimeAction(buildScan));
+        }
+
+        private static void startSampling() {
+            startSampling(System::currentTimeMillis, SAMPLE_INTERVAL_MILLIS, THRESHOLD_MILLIS);
+        }
+
+        static synchronized void startSampling(LongSupplier wallClockMillis, long intervalMillis, long thresholdMillis) {
+            if (sampler != null) {
+                sampler.stop();
+            }
+            sampler = new Sampler(wallClockMillis, intervalMillis, thresholdMillis);
+        }
+
+        static synchronized long stopSampling() {
+            if (sampler == null) {
+                return 0;
+            }
+            Sampler finished = sampler;
+            sampler = null;
+            return finished.stop();
+        }
+
+        // Gradle 6.1 to 6.4 reject ValueSourceParameters.None, so declare an empty parameters type instead
+        public interface NoParameters extends ValueSourceParameters {
+        }
+
+        public abstract static class BuildStarted implements ValueSource<Boolean, NoParameters> {
+
+            @Override
+            public Boolean obtain() {
+                startSampling();
+                return Boolean.TRUE;
+            }
+
+        }
+
+        private static final class Sampler {
+
+            private final SuspensionDetector detector;
+            private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, THREAD_NAME);
+                thread.setDaemon(true);
+                return thread;
+            });
+
+            private Sampler(LongSupplier wallClockMillis, long intervalMillis, long thresholdMillis) {
+                detector = new SuspensionDetector(wallClockMillis, intervalMillis, thresholdMillis);
+                executor.scheduleWithFixedDelay(detector::sample, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
+            }
+
+            private long stop() {
+                executor.shutdownNow();
+                // A last sample includes a suspension that ended after the previous sample
+                detector.sample();
+                return detector.getSuspendedMillis();
+            }
+
+        }
+
+        static final class CaptureSuspendedTimeAction implements Action<BuildResultAdapter> {
+
+            private final BuildScanAdapter buildScan;
+
+            CaptureSuspendedTimeAction(BuildScanAdapter buildScan) {
+                this.buildScan = buildScan;
+            }
+
+            @Override
+            public void execute(BuildResultAdapter buildResult) {
+                long suspendedMillis = stopSampling();
+                if (suspendedMillis > 0) {
+                    LOGGER.info("The build process was suspended for {} ms", suspendedMillis);
+                    buildScan.tag("Suspended");
+                    buildScan.value("Suspended time (ms)", Long.toString(suspendedMillis));
+                }
+            }
+
+        }
+
+    }
+
+    /**
+     * The detector uses the wall clock because {@link System#nanoTime()} does not advance while macOS and Linux machines sleep.
+     * A forward jump of the wall clock by at least the threshold counts as suspended time too.
+     */
+    static final class SuspensionDetector {
+
+        private final LongSupplier wallClockMillis;
+        private final long intervalMillis;
+        private final long thresholdMillis;
+
+        private long lastSampleMillis;
+        private long suspendedMillis;
+
+        SuspensionDetector(LongSupplier wallClockMillis, long intervalMillis, long thresholdMillis) {
+            this.wallClockMillis = wallClockMillis;
+            this.intervalMillis = intervalMillis;
+            this.thresholdMillis = thresholdMillis;
+            this.lastSampleMillis = wallClockMillis.getAsLong();
+        }
+
+        synchronized void sample() {
+            long now = wallClockMillis.getAsLong();
+            long delay = now - lastSampleMillis - intervalMillis;
+            if (delay >= thresholdMillis) {
+                suspendedMillis += delay;
+            }
+            lastSampleMillis = now;
+        }
+
+        synchronized long getSuspendedMillis() {
+            return suspendedMillis;
+        }
+
     }
 
 }
