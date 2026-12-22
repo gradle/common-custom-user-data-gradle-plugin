@@ -27,6 +27,8 @@ final class Overrides {
     // deprecated, use 'develocity.allowUntrustedServer' instead
     static final String GRADLE_ENTERPRISE_ALLOW_UNTRUSTED_SERVER = "gradle.enterprise.allowUntrustedServer";
 
+    static final String SUSPENSION_DETECTION_ENABLED = "develocity.suspensionDetection.enabled";
+
     // system properties to override local build cache configuration
     static final String LOCAL_CACHE_DIRECTORY = "gradle.cache.local.directory";
     static final String LOCAL_CACHE_REMOVE_UNUSED_ENTRIES_AFTER_DAYS = "gradle.cache.local.removeUnusedEntriesAfterDays";
