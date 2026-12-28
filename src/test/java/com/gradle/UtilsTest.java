@@ -96,42 +96,40 @@ public class UtilsTest {
         @Override
         public Stream<? extends Arguments> provideArguments(ExtensionContext context) {
             return Stream.of(
-                // GitLab Runner <= 18.5 (FF_GIT_URLS_WITHOUT_TOKENS=false, the default) sets remote.origin.url to the
-                // repo URL with the CI job token embedded, see https://docs.gitlab.com/ci/jobs/ci_job_token/
                 Arguments.arguments(
-                    "GitLab CI job token, self-managed host without 'gitlab' in its name",
+                    "No link when the host is not recognizable as GitLab but the username is",
                     "https://gitlab-ci-token:glcbt-SECRET@scm.acme.internal/acme-inc/my-project.git",
-                    null), // host not recognizable as GitLab -> no link (previously leaked the token)
+                    null),
                 Arguments.arguments(
-                    "Token-only user info",
+                    "Link excludes the userinfo when it is only a token",
                     "https://ghp_SECRET@github.com/acme-inc/my-project.git",
                     "https://github.com/acme-inc/my-project"),
                 Arguments.arguments(
-                    "User name containing 'github' on a host without 'github' in its name",
+                    "No link when the host is not recognizable as GitHub but the username is",
                     "https://github-bot:SECRET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "Unencoded '/' in the password (not usable by git, but must not leak either)",
+                    "No link when the password contains an unencoded '/'",
                     "https://gitlab-ci-token:SEC/RET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "Malformed percent escape in the password",
+                    "No link when the password contains a malformed percent escape",
                     "https://user:SECRET%1password@github.com/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "Unencoded '/' after leading digits in the password",
+                    "No link when the password contains an unencoded '/' after leading digits",
                     "https://github-bot:1234/SECRET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "Unencoded '/' at the start of the password",
+                    "No link when the password starts with an unencoded '/'",
                     "https://github-bot:/SECRET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "'/' instead of ':' between user name and password",
+                    "No link when the username and password are separated by '/' instead of ':'",
                     "https://github-bot/SECRET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
-                    "Plain HTTP with user and password",
+                    "Link uses HTTPS and excludes the userinfo when the remote uses HTTP",
                     "http://user:SECRET@gitlab.acme.com/acme-inc/my-project.git",
                     "https://gitlab.acme.com/acme-inc/my-project")
             );
