@@ -67,11 +67,12 @@ public class UtilsTest {
                     "http://%s.com/acme-inc/my-project",
                     "https://user:secret@%s.com/acme-inc/my-project",
                     "https://user:secret%%1Fpassword@%s.com/acme-inc/my-project",
-                    "https://user:secret%%1password@%s.com/acme-inc/my-project",
                     "ssh://git@%s.com/acme-inc/my-project.git",
                     "ssh://git@%s.com:22/acme-inc/my-project.git",
                     "git://%s.com/acme-inc/my-project.git",
-                    "git@%s.com/acme-inc/my-project.git"
+                    "git@%s.com/acme-inc/my-project.git",
+                    "git@%s.com:acme-inc/my-project.git",
+                    "git@%s.com:/acme-inc/my-project.git"
             ).collect(Collectors.toSet());
             return host.stream().flatMap(h -> remoteRepositoryUris.stream().map(r -> Arguments.arguments(h, r)));
         }
@@ -112,6 +113,22 @@ public class UtilsTest {
                 Arguments.arguments(
                     "Unencoded '/' in the password (not usable by git, but must not leak either)",
                     "https://gitlab-ci-token:SEC/RET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "Malformed percent escape in the password",
+                    "https://user:SECRET%1password@github.com/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "Unencoded '/' after leading digits in the password",
+                    "https://github-bot:1234/SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "Unencoded '/' at the start of the password",
+                    "https://github-bot:/SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "'/' instead of ':' between user name and password",
+                    "https://github-bot/SECRET@scm.acme.internal/acme-inc/my-project.git",
                     null),
                 Arguments.arguments(
                     "Plain HTTP with user and password",
