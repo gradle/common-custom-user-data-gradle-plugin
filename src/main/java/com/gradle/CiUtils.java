@@ -2,6 +2,9 @@ package com.gradle;
 
 import org.gradle.api.provider.ProviderFactory;
 
+import java.util.Optional;
+import java.util.function.Function;
+
 import static com.gradle.Utils.envVariable;
 import static com.gradle.Utils.sysProperty;
 
@@ -32,11 +35,19 @@ final class CiUtils {
     }
 
     static boolean isJenkins(ProviderFactory providers) {
-        return envVariable("JENKINS_URL", providers).isPresent();
+        return isJenkins(name -> envVariable(name, providers));
+    }
+
+    static boolean isJenkins(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("JENKINS_URL").isPresent();
     }
 
     static boolean isHudson(ProviderFactory providers) {
-        return envVariable("HUDSON_URL", providers).isPresent();
+        return isHudson(name -> envVariable(name, providers));
+    }
+
+    static boolean isHudson(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("HUDSON_URL").isPresent();
     }
 
     static boolean isTeamCity(ProviderFactory providers) {
@@ -52,11 +63,19 @@ final class CiUtils {
     }
 
     static boolean isGitHubActions(ProviderFactory providers) {
-        return envVariable("GITHUB_ACTIONS", providers).isPresent();
+        return isGitHubActions(name -> envVariable(name, providers));
+    }
+
+    static boolean isGitHubActions(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("GITHUB_ACTIONS").isPresent();
     }
 
     static boolean isGitLab(ProviderFactory providers) {
-        return envVariable("GITLAB_CI", providers).isPresent();
+        return isGitLab(name -> envVariable(name, providers));
+    }
+
+    static boolean isGitLab(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("GITLAB_CI").isPresent();
     }
 
     static boolean isTravis(ProviderFactory providers) {
@@ -72,11 +91,19 @@ final class CiUtils {
     }
 
     static boolean isAzurePipelines(ProviderFactory providers) {
-        return envVariable("TF_BUILD", providers).isPresent();
+        return isAzurePipelines(name -> envVariable(name, providers));
+    }
+
+    static boolean isAzurePipelines(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("TF_BUILD").isPresent();
     }
 
     static boolean isBuildkite(ProviderFactory providers) {
-        return envVariable("BUILDKITE", providers).isPresent();
+        return isBuildkite(name -> envVariable(name, providers));
+    }
+
+    static boolean isBuildkite(Function<String, Optional<String>> envVariable) {
+        return envVariable.apply("BUILDKITE").isPresent();
     }
 
 }

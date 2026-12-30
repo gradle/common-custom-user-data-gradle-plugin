@@ -471,6 +471,10 @@ final class CustomBuildScanEnhancements {
         @Override
         public void execute(BuildScanAdapter buildScan) {
             if (!isGitInstalled()) {
+                getGitRepositoryFromEnv().ifPresent(repository ->
+                    buildScan.value("Git repository", repository));
+                getGitCommitIdFromEnv().ifPresent(commitId ->
+                    buildScan.value("Git commit id", commitId));
                 captureGitBranch(getGitBranchNameFromEnv().orElse(null), buildScan);
                 return;
             }
@@ -525,16 +529,56 @@ final class CustomBuildScanEnhancements {
         }
 
         private Optional<String> getGitBranchNameFromEnv() {
-            if (isJenkins(providers) || isHudson(providers)) {
-                return envVariable("BRANCH_NAME", providers);
-            } else if (isGitLab(providers)) {
-                return envVariable("CI_COMMIT_REF_NAME", providers);
-            } else if (isAzurePipelines(providers)) {
-                return envVariable("BUILD_SOURCEBRANCH", providers);
-            } else if (isBuildkite(providers)) {
-                return envVariable("BUILDKITE_BRANCH", providers);
-            } else if (isGitHubActions(providers)) {
-                return envVariable("GITHUB_REF_NAME", providers);
+            return getGitBranchNameFromEnv(name -> envVariable(name, providers));
+        }
+
+        static Optional<String> getGitBranchNameFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("BRANCH_NAME");
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_COMMIT_REF_NAME");
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_SOURCEBRANCH");
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_BRANCH");
+            } else if (isGitHubActions(envVariable)) {
+                return envVariable.apply("GITHUB_REF_NAME");
+            }
+            return Optional.empty();
+        }
+
+        private Optional<String> getGitRepositoryFromEnv() {
+            return getGitRepositoryFromEnv(name -> envVariable(name, providers));
+        }
+
+        static Optional<String> getGitRepositoryFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("GIT_URL").flatMap(Utils::redactUserInfo);
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_PROJECT_URL").flatMap(Utils::redactUserInfo);
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_REPOSITORY_URI").flatMap(Utils::redactUserInfo);
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_REPO").flatMap(Utils::redactUserInfo);
+            }
+            return Optional.empty();
+        }
+
+        private Optional<String> getGitCommitIdFromEnv() {
+            return getGitCommitIdFromEnv(name -> envVariable(name, providers));
+        }
+
+        static Optional<String> getGitCommitIdFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("GIT_COMMIT");
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_COMMIT_SHA");
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_SOURCEVERSION");
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_COMMIT");
+            } else if (isGitHubActions(envVariable)) {
+                return envVariable.apply("GITHUB_SHA");
             }
             return Optional.empty();
         }
