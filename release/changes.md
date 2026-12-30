@@ -1,2 +1,3 @@
 - [FIX] IDE, Android Studio agent and TeamCity metadata is not captured for builds that fail during configuration on Gradle 6.5 to 7.3
 - [FIX] `GitHub source` and `GitLab source` links can include userinfo embedded in the Git remote URL
+- [NEW] Capture the `Suspended` tag and the `Suspended time (ms)` value for local builds suspended for 10 seconds or more, for example while the machine slept (Gradle 6.1+). Set `develocity.suspensionDetection.enabled` or `DEVELOCITY_SUSPENSIONDETECTION_ENABLED` to `false` to turn it off
