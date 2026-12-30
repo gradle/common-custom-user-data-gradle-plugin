@@ -1,2 +1,3 @@
 - [FIX] IDE, Android Studio agent and TeamCity metadata is not captured for builds that fail during configuration on Gradle 6.5 to 7.3
 - [FIX] `GitHub source` and `GitLab source` links can include userinfo embedded in the Git remote URL
+- [FIX] `Git branch`, `Git repository` and `Git commit id` are not captured from CI environment variables when `git` is not installed

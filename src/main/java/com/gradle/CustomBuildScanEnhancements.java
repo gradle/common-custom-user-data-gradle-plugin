@@ -456,13 +456,13 @@ final class CustomBuildScanEnhancements {
         buildScan.background(new CaptureGitMetadataAction(develocity, providers, projectDir));
     }
 
-    private static final class CaptureGitMetadataAction implements Action<BuildScanAdapter> {
+    static final class CaptureGitMetadataAction implements Action<BuildScanAdapter> {
 
         private final DevelocityAdapter develocity;
         private final ProviderFactory providers;
         private final File projectDir;
 
-        private CaptureGitMetadataAction(DevelocityAdapter develocity, ProviderFactory providers, File projectDir) {
+        CaptureGitMetadataAction(DevelocityAdapter develocity, ProviderFactory providers, File projectDir) {
             this.develocity = develocity;
             this.providers = providers;
             this.projectDir = projectDir;
@@ -471,6 +471,11 @@ final class CustomBuildScanEnhancements {
         @Override
         public void execute(BuildScanAdapter buildScan) {
             if (!isGitInstalled()) {
+                getGitRepositoryFromEnv().ifPresent(repository ->
+                    buildScan.value("Git repository", repository));
+                getGitCommitIdFromEnv().ifPresent(commitId ->
+                    buildScan.value("Git commit id", commitId));
+                captureGitBranch(getGitBranchNameFromEnv().orElse(null), buildScan);
                 return;
             }
 
@@ -490,10 +495,7 @@ final class CustomBuildScanEnhancements {
                 // Ensure server URL is configured by deferring call at execution time
                 buildScan.buildFinished(result -> addCustomValueAndSearchLink(develocity, "Git commit id", "Git commit id short", gitCommitShortId));
             }
-            if (isNotEmpty(gitBranchName)) {
-                buildScan.tag(gitBranchName);
-                buildScan.value("Git branch", gitBranchName);
-            }
+            captureGitBranch(gitBranchName, buildScan);
             if (isNotEmpty(gitStatus)) {
                 buildScan.tag("Dirty");
                 buildScan.value("Git status", gitStatus);
@@ -515,17 +517,79 @@ final class CustomBuildScanEnhancements {
             }
         }
 
+        private static void captureGitBranch(String gitBranchName, BuildScanAdapter buildScan) {
+            if (isNotEmpty(gitBranchName)) {
+                buildScan.tag(gitBranchName);
+                buildScan.value("Git branch", gitBranchName);
+            }
+        }
+
         private boolean isGitInstalled() {
             return execAndCheckSuccess("git", "--version");
         }
 
-        private String getGitBranchName(File projectDir, Supplier<String> gitCommand) {
-            if (isJenkins(providers) || isHudson(providers)) {
-                Optional<String> branchName = envVariable("BRANCH_NAME", providers);
-                if (branchName.isPresent()) {
-                    return branchName.get();
-                }
+        private Optional<String> getGitBranchNameFromEnv() {
+            return getGitBranchNameFromEnv(name -> envVariable(name, providers));
+        }
 
+        static Optional<String> getGitBranchNameFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("BRANCH_NAME");
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_COMMIT_REF_NAME");
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_SOURCEBRANCH");
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_BRANCH");
+            } else if (isGitHubActions(envVariable)) {
+                return envVariable.apply("GITHUB_REF_NAME");
+            }
+            return Optional.empty();
+        }
+
+        private Optional<String> getGitRepositoryFromEnv() {
+            return getGitRepositoryFromEnv(name -> envVariable(name, providers));
+        }
+
+        static Optional<String> getGitRepositoryFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("GIT_URL").flatMap(Utils::redactUserInfo);
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_PROJECT_URL").flatMap(Utils::redactUserInfo);
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_REPOSITORY_URI").flatMap(Utils::redactUserInfo);
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_REPO").flatMap(Utils::redactUserInfo);
+            }
+            return Optional.empty();
+        }
+
+        private Optional<String> getGitCommitIdFromEnv() {
+            return getGitCommitIdFromEnv(name -> envVariable(name, providers));
+        }
+
+        static Optional<String> getGitCommitIdFromEnv(Function<String, Optional<String>> envVariable) {
+            if (isJenkins(envVariable) || isHudson(envVariable)) {
+                return envVariable.apply("GIT_COMMIT");
+            } else if (isGitLab(envVariable)) {
+                return envVariable.apply("CI_COMMIT_SHA");
+            } else if (isAzurePipelines(envVariable)) {
+                return envVariable.apply("BUILD_SOURCEVERSION");
+            } else if (isBuildkite(envVariable)) {
+                return envVariable.apply("BUILDKITE_COMMIT");
+            } else if (isGitHubActions(envVariable)) {
+                return envVariable.apply("GITHUB_SHA");
+            }
+            return Optional.empty();
+        }
+
+        private String getGitBranchName(File projectDir, Supplier<String> gitCommand) {
+            Optional<String> branchFromEnv = getGitBranchNameFromEnv();
+            if (branchFromEnv.isPresent()) {
+                return branchFromEnv.get();
+            }
+
+            if (isJenkins(providers) || isHudson(providers)) {
                 Optional<String> gitBranch = envVariable("GIT_BRANCH", providers);
                 if (gitBranch.isPresent()) {
                     Optional<String> localBranch = getLocalBranch(projectDir, gitBranch.get());
@@ -533,27 +597,8 @@ final class CustomBuildScanEnhancements {
                         return localBranch.get();
                     }
                 }
-            } else if (isGitLab(providers)) {
-                Optional<String> branch = envVariable("CI_COMMIT_REF_NAME", providers);
-                if (branch.isPresent()) {
-                    return branch.get();
-                }
-            } else if (isAzurePipelines(providers)) {
-                Optional<String> branch = envVariable("BUILD_SOURCEBRANCH", providers);
-                if (branch.isPresent()) {
-                    return branch.get();
-                }
-            } else if (isBuildkite(providers)) {
-                Optional<String> branch = envVariable("BUILDKITE_BRANCH", providers);
-                if (branch.isPresent()) {
-                    return branch.get();
-                }
-            } else if (isGitHubActions(providers)) {
-                Optional<String> branch = envVariable("GITHUB_REF_NAME", providers);
-                if (branch.isPresent()) {
-                    return branch.get();
-                }
             }
+
             return gitCommand.get();
         }
 
