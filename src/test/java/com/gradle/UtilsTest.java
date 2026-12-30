@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 
 import static com.gradle.Utils.toWebRepoUri;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 public class UtilsTest {
 
@@ -33,10 +34,26 @@ public class UtilsTest {
         assertEquals(Optional.of(expectedWebRepoUri), toWebRepoUri(String.format(repositoryUri, repositoryHost)));
     }
 
+    /**
+     * The web repo URI becomes the 'GitHub source' / 'GitLab source' link in the Build Scan, so it must never contain
+     * credentials from the git remote URL. Every input below embeds the string {@code SECRET} in the credentials.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ArgumentsSource(CredentialsInRemoteUrlArgumentsProvider.class)
+    public void testToWebRepoUri_neverExposesCredentials(String scenario, String remoteUrl, String expectedWebRepoUri) {
+        Optional<URI> webRepoUri = toWebRepoUri(remoteUrl);
+
+        assertEquals(Optional.ofNullable(expectedWebRepoUri).map(URI::create), webRepoUri);
+        webRepoUri.ifPresent(uri -> assertFalse(uri.toString().contains("SECRET"), "credentials leaked into " + uri));
+    }
+
     @ParameterizedTest
     @ArgumentsSource(UserInfoArgumentsProvider.class)
     public void testUserInfoRedacted(String inputUrl, String expectedRedactedUrl) {
-        assertEquals(expectedRedactedUrl, Utils.redactUserInfo(inputUrl).orElse(null));
+        Optional<String> redactedUrl = Utils.redactUserInfo(inputUrl);
+
+        assertEquals(expectedRedactedUrl, redactedUrl.orElse(null));
+        redactedUrl.ifPresent(url -> assertFalse(url.contains("SECRET"), "credentials leaked into " + url));
     }
 
     private static class WebRepoUriArgumentsProvider implements ArgumentsProvider {
@@ -47,13 +64,15 @@ public class UtilsTest {
             Set<String> remoteRepositoryUris = Stream.of(
                     "https://%s.com/acme-inc/my-project",
                     "https://%s.com:443/acme-inc/my-project",
+                    "http://%s.com/acme-inc/my-project",
                     "https://user:secret@%s.com/acme-inc/my-project",
                     "https://user:secret%%1Fpassword@%s.com/acme-inc/my-project",
-                    "https://user:secret%%1password@%s.com/acme-inc/my-project",
                     "ssh://git@%s.com/acme-inc/my-project.git",
                     "ssh://git@%s.com:22/acme-inc/my-project.git",
                     "git://%s.com/acme-inc/my-project.git",
-                    "git@%s.com/acme-inc/my-project.git"
+                    "git@%s.com/acme-inc/my-project.git",
+                    "git@%s.com:acme-inc/my-project.git",
+                    "git@%s.com:/acme-inc/my-project.git"
             ).collect(Collectors.toSet());
             return host.stream().flatMap(h -> remoteRepositoryUris.stream().map(r -> Arguments.arguments(h, r)));
         }
@@ -72,6 +91,51 @@ public class UtilsTest {
         }
     }
 
+    private static class CredentialsInRemoteUrlArgumentsProvider implements ArgumentsProvider {
+
+        @Override
+        public Stream<? extends Arguments> provideArguments(ExtensionContext context) {
+            return Stream.of(
+                Arguments.arguments(
+                    "No link when the host is not recognizable as GitLab but the username is",
+                    "https://gitlab-ci-token:glcbt-SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "Link excludes the userinfo when it is only a token",
+                    "https://ghp_SECRET@github.com/acme-inc/my-project.git",
+                    "https://github.com/acme-inc/my-project"),
+                Arguments.arguments(
+                    "No link when the host is not recognizable as GitHub but the username is",
+                    "https://github-bot:SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "No link when the password contains an unencoded '/'",
+                    "https://gitlab-ci-token:SEC/RET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "No link when the password contains a malformed percent escape",
+                    "https://user:SECRET%1password@github.com/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "No link when the password contains an unencoded '/' after leading digits",
+                    "https://github-bot:1234/SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "No link when the password starts with an unencoded '/'",
+                    "https://github-bot:/SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "No link when the username and password are separated by '/' instead of ':'",
+                    "https://github-bot/SECRET@scm.acme.internal/acme-inc/my-project.git",
+                    null),
+                Arguments.arguments(
+                    "Link uses HTTPS and excludes the userinfo when the remote uses HTTP",
+                    "http://user:SECRET@gitlab.acme.com/acme-inc/my-project.git",
+                    "https://gitlab.acme.com/acme-inc/my-project")
+            );
+        }
+    }
+
     private static class UserInfoArgumentsProvider implements ArgumentsProvider {
 
         @Override
@@ -82,6 +146,7 @@ public class UtilsTest {
             cases.put("https://user:secret%1Fpassword@acme.com/acme-inc/my-project", "https://******@acme.com/acme-inc/my-project");
             cases.put("https://user:secret%1password@acme.com/acme-inc/my-project", null);
             cases.put("git@github.com:gradle/common-custom-user-data-gradle-plugin.git", "git@github.com:gradle/common-custom-user-data-gradle-plugin.git");
+            cases.put("https://ghp_SECRET@github.com/acme-inc/my-project.git", "https://******@github.com/acme-inc/my-project.git");
 
             return cases.entrySet().stream()
                     .map(entry -> Arguments.arguments(entry.getKey(), entry.getValue()));

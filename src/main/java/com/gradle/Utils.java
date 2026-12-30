@@ -26,12 +26,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class Utils {
-
-    private static final Pattern GIT_REPO_URI_PATTERN = Pattern.compile("^(?:(?:https://|git://)(?:.+:.+@)?|(?:ssh)?.*?@)(.*?(?:github|gitlab).*?)(?:/|:[0-9]*?/|:)(.*?)(?:\\.git)?$");
 
     static Optional<String> sysPropertyOrEnvVariable(String sysPropertyName, String envVarName, ProviderFactory providers) {
         Optional<String> sysProperty = sysProperty(sysPropertyName, providers);
@@ -241,27 +237,24 @@ public final class Utils {
     }
 
     /**
-     * Construct a repo {@link URI} from a git URL in the format of
-     * <code>git://github.com/acme-inc/my-project.git</code>. If the URL cannot be parsed, {@link Optional#empty()} is
-     * returned.
+     * Construct a web repo {@link URI} such as <code>https://github.com/acme-inc/my-project</code> from a git remote URL.
+     * Only the host and path of the remote are used, so the result never contains its userinfo or port.
      * <p>
-     * The scheme can be any of <code>git://</code>, <code>https://</code>, or <code>ssh</code>.
+     * {@link Optional#empty()} is returned if the remote cannot be parsed, has no host or path, has an <code>@</code>
+     * in its path, or its host does not contain <code>github</code> or <code>gitlab</code>.
      */
     static Optional<URI> toWebRepoUri(String gitRepoUri) {
-        Matcher matcher = GIT_REPO_URI_PATTERN.matcher(gitRepoUri);
-        if (matcher.matches()) {
-            String scheme = "https";
-            String host = matcher.group(1);
-            String path = matcher.group(2).startsWith("/") ? matcher.group(2) : "/" + matcher.group(2);
-            return toUri(scheme, host, path);
-        } else {
-            return Optional.empty();
-        }
-    }
-
-    private static Optional<URI> toUri(String scheme, String host, String path) {
+        // scp-style remotes such as 'git@github.com:acme-inc/my-project.git' are not valid URIs
+        String url = gitRepoUri.contains("://") ? gitRepoUri : "ssh://" + gitRepoUri.replace(':', '/');
         try {
-            return Optional.of(new URI(scheme, host, path, null));
+            URI uri = new URI(url);
+            String host = uri.getHost();
+            String path = uri.getPath();
+            // An '@' in the path means the URL is malformed and the path may contain credentials
+            if (host == null || path.isEmpty() || path.contains("@") || !(host.contains("github") || host.contains("gitlab"))) {
+                return Optional.empty();
+            }
+            return Optional.of(new URI("https", host, path.replaceFirst("^/+", "/").replaceFirst("\\.git$", ""), null));
         } catch (URISyntaxException e) {
             return Optional.empty();
         }
