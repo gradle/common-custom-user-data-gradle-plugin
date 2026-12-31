@@ -1,1 +1,3 @@
-- [NEW] TBD
+- [NEW] For GitLab merge request pipelines, add a `GitLab merge request` link and capture the source and target branches as the values `PR branch` and `PR base branch`
+- [NEW] Capture the GitLab pipeline ID as the value `CI run`, its project-level ID (`CI_PIPELINE_IID`) as `CI run number`, and its name, if it has one, as `CI workflow`
+- [FIX] In GitLab CI/CD jobs that build their own project, the `GitLab source` link is missing when the host name of the GitLab instance does not contain `gitlab`, and lacks the port when the instance uses a custom one

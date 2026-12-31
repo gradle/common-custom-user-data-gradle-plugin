@@ -48,6 +48,7 @@ import static com.gradle.Utils.isGradle56OrNewer;
 import static com.gradle.Utils.isGradle61OrNewer;
 import static com.gradle.Utils.isGradle62OrNewer;
 import static com.gradle.Utils.isNotEmpty;
+import static com.gradle.Utils.isSameRepo;
 import static com.gradle.Utils.readPropertiesFile;
 import static com.gradle.Utils.redactUserInfo;
 import static com.gradle.Utils.sysProperty;
@@ -358,6 +359,7 @@ final class CustomBuildScanEnhancements {
             }
 
             if (isGitLab(providers)) {
+                // See https://docs.gitlab.com/ci/variables/predefined_variables/#predefined-variables
                 buildScan.value("CI provider", "GitLab");
                 envVariable("CI_JOB_URL", providers).ifPresent(url ->
                     buildScan.link("GitLab build", url));
@@ -367,6 +369,23 @@ final class CustomBuildScanEnhancements {
                     addCustomValueAndSearchLink(develocity, "CI job", value));
                 envVariable("CI_JOB_STAGE", providers).ifPresent(value ->
                     addCustomValueAndSearchLink(develocity, "CI stage", value));
+                envVariable("CI_PIPELINE_NAME", providers).filter(value -> !value.isEmpty()).ifPresent(value ->
+                    addCustomValueAndSearchLink(develocity, "CI workflow", value));
+                envVariable("CI_PIPELINE_ID", providers).ifPresent(value ->
+                    addCustomValueAndSearchLink(develocity, "CI run", value));
+                envVariable("CI_PIPELINE_IID", providers).ifPresent(value ->
+                    buildScan.value("CI run number", value));
+                envVariable("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", providers).ifPresent(value ->
+                    buildScan.value("PR branch", value));
+                envVariable("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", providers).ifPresent(value ->
+                    buildScan.value("PR base branch", value));
+
+                // The project that the merge request targets, which differs from CI_PROJECT_URL when the pipeline runs in a fork
+                Optional<String> mergeRequestProjectUrl = envVariable("CI_MERGE_REQUEST_PROJECT_URL", providers);
+                Optional<String> mergeRequestIid = envVariable("CI_MERGE_REQUEST_IID", providers);
+                if (mergeRequestProjectUrl.isPresent() && mergeRequestIid.isPresent()) {
+                    buildScan.link("GitLab merge request", mergeRequestProjectUrl.get() + "/-/merge_requests/" + mergeRequestIid.get());
+                }
             }
 
             if (isTravis(providers)) {
@@ -501,8 +520,12 @@ final class CustomBuildScanEnhancements {
 
             Optional<String> gitHubUrl = envVariable("GITHUB_SERVER_URL", providers);
             Optional<String> gitRepository = envVariable("GITHUB_REPOSITORY", providers);
+            Optional<String> gitLabProjectUrl = envVariable("CI_PROJECT_URL", providers);
             if (gitHubUrl.isPresent() && gitRepository.isPresent() && isNotEmpty(gitCommitId)) {
                 buildScan.link("GitHub source", gitHubUrl.get() + "/" + gitRepository.get() + "/tree/" + gitCommitId);
+            } else if (gitLabProjectUrl.isPresent() && isNotEmpty(gitRepo) && isNotEmpty(gitCommitId) && isSameRepo(gitRepo, gitLabProjectUrl.get())) {
+                // A job can also build a repository other than its own project, which is handled below
+                buildScan.link("GitLab source", gitLabProjectUrl.get() + "/-/commit/" + gitCommitId);
             } else if (isNotEmpty(gitRepo) && isNotEmpty(gitCommitId)) {
                 Optional<URI> webRepoUri = toWebRepoUri(gitRepo);
                 webRepoUri.ifPresent(uri -> {

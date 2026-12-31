@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.gradle.Utils.isSameRepo;
 import static com.gradle.Utils.toWebRepoUri;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,6 +55,12 @@ public class UtilsTest {
 
         assertEquals(expectedRedactedUrl, redactedUrl.orElse(null));
         redactedUrl.ifPresent(url -> assertFalse(url.contains("SECRET"), "credentials leaked into " + url));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ArgumentsSource(SameRepoArgumentsProvider.class)
+    public void testIsSameRepo(String scenario, String remoteUrl, boolean expectedSameRepo) {
+        assertEquals(expectedSameRepo, isSameRepo(remoteUrl, "https://git.acme.com:8443/acme-inc/my-group/my-project"));
     }
 
     private static class WebRepoUriArgumentsProvider implements ArgumentsProvider {
@@ -132,6 +139,51 @@ public class UtilsTest {
                     "Link uses HTTPS and excludes the userinfo when the remote uses HTTP",
                     "http://user:SECRET@gitlab.acme.com/acme-inc/my-project.git",
                     "https://gitlab.acme.com/acme-inc/my-project")
+            );
+        }
+    }
+
+    private static class SameRepoArgumentsProvider implements ArgumentsProvider {
+
+        @Override
+        public Stream<? extends Arguments> provideArguments(ExtensionContext context) {
+            return Stream.of(
+                Arguments.arguments(
+                    "Same repo when the port is missing",
+                    "https://git.acme.com/acme-inc/my-group/my-project",
+                    true),
+                Arguments.arguments(
+                    "Same repo when the remote has userinfo and a '.git' suffix",
+                    "https://gitlab-ci-token:SECRET@git.acme.com:8443/acme-inc/my-group/my-project.git",
+                    true),
+                Arguments.arguments(
+                    "Same repo when the remote uses SSH on another port",
+                    "ssh://git@git.acme.com:2222/acme-inc/my-group/my-project.git",
+                    true),
+                Arguments.arguments(
+                    "Same repo when the remote is scp-style",
+                    "git@git.acme.com:acme-inc/my-group/my-project.git",
+                    true),
+                Arguments.arguments(
+                    "Different repo when only the host differs",
+                    "https://github.com/acme-inc/my-group/my-project.git",
+                    false),
+                Arguments.arguments(
+                    "Different repo when the project name differs",
+                    "https://git.acme.com/acme-inc/my-group/other-project.git",
+                    false),
+                Arguments.arguments(
+                    "Different repo when the path has an additional parent group",
+                    "https://git.acme.com/other/acme-inc/my-group/my-project.git",
+                    false),
+                Arguments.arguments(
+                    "Different repo when the remote cannot be parsed",
+                    "https://user:SECRET%1password@git.acme.com/acme-inc/my-group/my-project.git",
+                    false),
+                Arguments.arguments(
+                    "Different repo when the remote is a local path",
+                    "/srv/git/acme-inc/my-group/my-project.git",
+                    false)
             );
         }
     }
