@@ -244,6 +244,19 @@ public final class Utils {
      * in its path, or its host does not contain <code>github</code> or <code>gitlab</code>.
      */
     static Optional<URI> toWebRepoUri(String gitRepoUri) {
+        return parseRepoUri(gitRepoUri).filter(uri -> uri.getHost().contains("github") || uri.getHost().contains("gitlab"));
+    }
+
+    /**
+     * Whether two repository URLs have the same host and path. Their scheme, userinfo, port, and <code>.git</code> suffix
+     * are ignored, so that a git remote URL can be compared with the web URL of a project.
+     */
+    static boolean isSameRepo(String repoUri, String otherRepoUri) {
+        Optional<URI> repo = parseRepoUri(repoUri);
+        return repo.isPresent() && repo.equals(parseRepoUri(otherRepoUri));
+    }
+
+    private static Optional<URI> parseRepoUri(String gitRepoUri) {
         // scp-style remotes such as 'git@github.com:acme-inc/my-project.git' are not valid URIs
         String url = gitRepoUri.contains("://") ? gitRepoUri : "ssh://" + gitRepoUri.replace(':', '/');
         try {
@@ -251,7 +264,7 @@ public final class Utils {
             String host = uri.getHost();
             String path = uri.getPath();
             // An '@' in the path means the URL is malformed and the path may contain credentials
-            if (host == null || path.isEmpty() || path.contains("@") || !(host.contains("github") || host.contains("gitlab"))) {
+            if (host == null || path.isEmpty() || path.contains("@")) {
                 return Optional.empty();
             }
             return Optional.of(new URI("https", host, path.replaceFirst("^/+", "/").replaceFirst("\\.git$", ""), null));
